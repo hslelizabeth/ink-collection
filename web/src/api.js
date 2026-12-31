@@ -110,11 +110,13 @@ export const api = {
   getWork: (id) => request(`/api/works/${id}`),
   createWork: (data) => request('/api/works', jsonOptions('POST', data)),
   addWorkRecord: (id, data) => request(`/api/works/${id}/records`, jsonOptions('POST', data)),
-  uploadWorkRecordImage: (recordId, file) => {
+  updateWorkRecord: (id, data) => request(`/api/work-records/${id}`, jsonOptions('PUT', data)),
+  uploadWorkRecordImages: (recordId, files) => {
     const fd = new FormData()
-    fd.append('files', file)
+    for (const f of files) fd.append('files', f)
     return request(`/api/work-records/${recordId}/images`, { method: 'POST', body: fd })
   },
+  setWorkRecordCover: (recordId, imageId) => request(`/api/work-records/${recordId}/cover`, jsonOptions('PUT', { image_id: imageId })),
   deleteWorkRecordImage: (imageId) => request(`/api/work-record-images/${imageId}`, { method: 'DELETE' }),
   updateWork: (id, data) => request(`/api/works/${id}`, jsonOptions('PUT', data)),
   deleteWork: (id) => request(`/api/works/${id}`, { method: 'DELETE' }),

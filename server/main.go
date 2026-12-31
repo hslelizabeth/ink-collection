@@ -105,8 +105,10 @@ func main() {
 			admin.POST("/works/:id/records", s.createWorkRecord)
 			admin.PUT("/works/:id", s.updateWork)
 			admin.DELETE("/works/:id", s.deleteWork)
+			admin.PUT("/work-records/:record_id", s.updateWorkRecord)
 			admin.DELETE("/work-records/:record_id", s.deleteWorkRecord)
 			admin.POST("/work-records/:record_id/images", s.uploadWorkRecordImages)
+			admin.PUT("/work-records/:record_id/cover", s.setWorkRecordCover)
 			admin.DELETE("/work-record-images/:image_id", s.deleteWorkRecordImage)
 		}
 	}

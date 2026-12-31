@@ -55,7 +55,7 @@ func (s *Server) workList(c *gin.Context) {
 		where = append(where, "strftime('%Y', wr.written_date) = ?")
 		args = append(args, v)
 	}
-	order := "w.updated_at DESC, w.id DESC"
+	order := "MAX(wr.written_date) DESC, w.id DESC"
 	switch c.Query("sort") {
 	case "calligrapher":
 		order = "w.calligrapher COLLATE NOCASE ASC, w.name COLLATE NOCASE ASC, w.id DESC"
@@ -63,8 +63,15 @@ func (s *Server) workList(c *gin.Context) {
 		order = "w.name COLLATE NOCASE ASC, w.id DESC"
 	}
 	rows, err := s.db.Query(`SELECT w.id, w.calligrapher, w.script, w.name, w.note, w.created_at, w.updated_at,
-		COUNT(wr.id), MIN(wr.written_date), MAX(wr.written_date)
-		FROM works w LEFT JOIN work_records wr ON wr.work_id = w.id
+		COUNT(wr.id), MIN(wr.written_date), MAX(wr.written_date), cover.filename, cover.thumb
+		FROM works w
+		LEFT JOIN work_records wr ON wr.work_id = w.id
+		LEFT JOIN work_records latest ON latest.id = (
+			SELECT wr2.id FROM work_records wr2 WHERE wr2.work_id = w.id ORDER BY wr2.written_date DESC, wr2.id DESC LIMIT 1
+		)
+		LEFT JOIN work_record_images cover ON cover.id = (
+			SELECT wi.id FROM work_record_images wi WHERE wi.record_id = latest.id ORDER BY wi.sort, wi.id LIMIT 1
+		)
 		WHERE `+strings.Join(where, " AND ")+` GROUP BY w.id ORDER BY `+order, args...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -75,14 +82,21 @@ func (s *Server) workList(c *gin.Context) {
 	for rows.Next() {
 		var id, count int64
 		var calligrapher, script, name, note, created, updated string
-		var first, last sql.NullString
-		if err := rows.Scan(&id, &calligrapher, &script, &name, &note, &created, &updated, &count, &first, &last); err != nil {
+		var first, last, coverFilename, coverThumb sql.NullString
+		if err := rows.Scan(&id, &calligrapher, &script, &name, &note, &created, &updated, &count, &first, &last, &coverFilename, &coverThumb); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
+		coverURL, coverThumbURL := "", ""
+		if coverFilename.Valid {
+			coverURL = "/uploads/" + coverFilename.String
+		}
+		if coverThumb.Valid {
+			coverThumbURL = "/uploads/thumbs/" + coverThumb.String
+		}
 		list = append(list, gin.H{"id": id, "calligrapher": calligrapher, "script": script, "name": name,
 			"created_at": created, "updated_at": updated, "note": note, "record_count": count,
-			"first_date": first.String, "last_date": last.String})
+			"first_date": first.String, "last_date": last.String, "cover_url": coverURL, "cover_thumb_url": coverThumbURL})
 	}
 	c.JSON(http.StatusOK, gin.H{"list": list})
 }
@@ -92,10 +106,12 @@ func (s *Server) workHeatmap(c *gin.Context) {
 	where := "1=1"
 	args := []any{}
 	if year != "" {
-		where = "strftime('%Y', written_date) = ?"
+		where = "strftime('%Y', wr.written_date) = ?"
 		args = append(args, year)
 	}
-	rows, err := s.db.Query(`SELECT written_date, COUNT(*) FROM work_records WHERE `+where+` GROUP BY written_date ORDER BY written_date`, args...)
+	rows, err := s.db.Query(`SELECT wr.written_date, COUNT(wri.id) FROM work_records wr
+		LEFT JOIN work_record_images wri ON wri.record_id = wr.id
+		WHERE `+where+` GROUP BY wr.written_date ORDER BY wr.written_date`, args...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -188,25 +204,19 @@ func (s *Server) uploadWorkRecordImages(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少 files 字段"})
 		return
 	}
-	if len(files) > 1 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "每条创作记录只能上传一张图片"})
-		return
-	}
-	var oldFilename, oldThumb string
-	_ = s.db.QueryRow(`SELECT filename, thumb FROM work_record_images WHERE record_id = ? ORDER BY sort, id LIMIT 1`, recordID).Scan(&oldFilename, &oldThumb)
-	if oldFilename != "" {
-		_, _ = s.db.Exec(`DELETE FROM work_record_images WHERE record_id = ?`, recordID)
-		s.removeImageFiles([][2]string{{oldFilename, oldThumb}})
-	}
 	uploadsDir := filepath.Join(s.cfg.DataDir, "uploads")
 	thumbsDir := filepath.Join(uploadsDir, "thumbs")
 	var maxSort int
 	_ = s.db.QueryRow(`SELECT COALESCE(MAX(sort), -1) FROM work_record_images WHERE record_id = ?`, recordID).Scan(&maxSort)
 	result := []gin.H{}
 	for _, fh := range files {
+		if fh.Size > maxUploadSize {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "文件超过 20MB: " + fh.Filename})
+			return
+		}
 		ext := strings.ToLower(filepath.Ext(fh.Filename))
 		if !allowedExts[ext] {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 jpg/png/webp"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 jpg/png/webp: " + fh.Filename})
 			return
 		}
 		src, e := fh.Open()
@@ -217,7 +227,7 @@ func (s *Server) uploadWorkRecordImages(c *gin.Context) {
 		img, e := imaging.Decode(src, imaging.AutoOrientation(true))
 		src.Close()
 		if e != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "图片解码失败"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "图片解码失败: " + fh.Filename})
 			return
 		}
 		filename := randomName(ext)
@@ -233,12 +243,14 @@ func (s *Server) uploadWorkRecordImages(c *gin.Context) {
 		}
 		if e = imaging.Save(t, filepath.Join(thumbsDir, thumb), imaging.JPEGQuality(jpeg.DefaultQuality)); e != nil {
 			os.Remove(dst)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "缩略图生成失败"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "缩略图生成失败: " + e.Error()})
 			return
 		}
 		maxSort++
 		res, e := s.db.Exec(`INSERT INTO work_record_images (record_id, filename, thumb, sort) VALUES (?,?,?,?)`, recordID, filename, thumb, maxSort)
 		if e != nil {
+			os.Remove(dst)
+			os.Remove(filepath.Join(thumbsDir, thumb))
 			c.JSON(http.StatusInternalServerError, gin.H{"error": e.Error()})
 			return
 		}
@@ -247,6 +259,44 @@ func (s *Server) uploadWorkRecordImages(c *gin.Context) {
 	}
 	_, _ = s.db.Exec(`UPDATE works SET updated_at = ? WHERE id = ?`, now(), workID)
 	c.JSON(http.StatusCreated, result)
+}
+
+func (s *Server) setWorkRecordCover(c *gin.Context) {
+	recordID, err := strconv.ParseInt(c.Param("record_id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的记录 id"})
+		return
+	}
+	var workID int64
+	if err := s.db.QueryRow(`SELECT work_id FROM work_records WHERE id = ?`, recordID).Scan(&workID); err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "记录不存在"})
+		return
+	} else if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	var body struct {
+		ImageID int64 `json:"image_id"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.ImageID == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少 image_id"})
+		return
+	}
+	var exists int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM work_record_images WHERE id = ? AND record_id = ?`, body.ImageID, recordID).Scan(&exists); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if exists == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "图片不存在或不属于该记录"})
+		return
+	}
+	if _, err := s.db.Exec(`UPDATE work_record_images SET sort = (SELECT COALESCE(MIN(sort), 0) - 1 FROM work_record_images WHERE record_id = ?) WHERE id = ?`, recordID, body.ImageID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	_, _ = s.db.Exec(`UPDATE works SET updated_at = ? WHERE id = ?`, now(), workID)
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 func (s *Server) deleteWorkRecordImage(c *gin.Context) {
@@ -347,6 +397,37 @@ func (s *Server) updateWork(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "作品更新失败"})
 		return
 	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+func (s *Server) updateWorkRecord(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("record_id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的记录 id"})
+		return
+	}
+	var workID int64
+	if err := s.db.QueryRow(`SELECT work_id FROM work_records WHERE id = ?`, id).Scan(&workID); err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "记录不存在"})
+		return
+	} else if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	var in workInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	if strings.TrimSpace(in.WrittenDate) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "书写日期不能为空"})
+		return
+	}
+	if _, err := s.db.Exec(`UPDATE work_records SET written_date=?, version=?, note=? WHERE id=?`, strings.TrimSpace(in.WrittenDate), strings.TrimSpace(in.Version), strings.TrimSpace(in.Note), id); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "该日期和版本记录可能已存在"})
+		return
+	}
+	_, _ = s.db.Exec(`UPDATE works SET updated_at = ? WHERE id = ?`, now(), workID)
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 

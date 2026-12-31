@@ -12,7 +12,7 @@ const q = ref('')
 const calligrapher = ref('')
 const script = ref('')
 const year = ref('')
-const sort = ref('updated')
+const sort = ref('last_written')
 const heatYear = ref(String(new Date().getFullYear()))
 const heatmap = ref([])
 const heatLoading = ref(false)
@@ -30,6 +30,11 @@ function showHeatTooltip(cell, event) {
   }
 }
 function hideHeatTooltip() { activeHeatCell.value = null }
+function localDateKey(date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
 
 const calligraphers = computed(() => [...new Set(works.value.map(w => w.calligrapher).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')))
 const scripts = computed(() => [...new Set(works.value.map(w => w.script).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')))
@@ -47,15 +52,23 @@ const heatmapGrid = computed(() => {
     for (let day = 0; day < 7; day++) {
       const date = new Date(week)
       date.setDate(date.getDate() + day)
-      const key = date.toISOString().slice(0, 10)
-      const count = date.getFullYear() === year ? (map.get(key) || 0) : 0
-      cells.push({ date: key, count, level: count ? Math.min(count, 4) : 0 })
+      const key = localDateKey(date)
+      const inYear = date.getFullYear() === year
+      const count = inYear ? (map.get(key) || 0) : 0
+      cells.push({ date: key, count, level: count ? Math.min(count, 4) : 0, inYear, month: date.getMonth(), day: date.getDate() })
     }
     columns.push(cells)
   }
   return columns
 })
-const heatMonths = computed(() => Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1}月`, column: Math.round((i / 12) * Math.max(heatmapGrid.value.length - 1, 0)) })))
+const heatMonths = computed(() => {
+  const months = []
+  heatmapGrid.value.forEach((week, column) => {
+    const first = week.find(cell => cell.inYear && cell.day === 1)
+    if (first) months.push({ label: `${first.month + 1}月`, column })
+  })
+  return months
+})
 
 async function loadWorks() {
   loading.value = true
@@ -85,9 +98,9 @@ onMounted(() => { loadWorks(); loadHeatmap() })
 
       <div class="writing-panel">
         <div class="writing-panel-head"><h3>书写记录</h3><select v-model="heatYear" @change="loadHeatmap"><option v-for="y in [2026, 2025, 2024, 2023]" :key="y" :value="String(y)">{{ y }} 年</option></select></div>
-        <div v-if="activeHeatCell" class="heat-tooltip" :style="heatTooltipStyle">{{ activeHeatCell.date }} · {{ activeHeatCell.count }} 次记录</div>
+        <div v-if="activeHeatCell" class="heat-tooltip" :style="heatTooltipStyle">{{ activeHeatCell.date }} · {{ activeHeatCell.count }} 张作品</div>
         <div class="heatmap-wrap" :class="{ loading: heatLoading }" @scroll="hideHeatTooltip">
-          <div class="heatmap-shell">
+          <div class="heatmap-shell" :style="{ '--heat-weeks': heatmapGrid.length }">
             <div class="heat-months"><span v-for="month in heatMonths" :key="month.label" :style="{ gridColumn: month.column + 2 }">{{ month.label }}</span></div>
             <div class="heatmap">
               <div class="heat-weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
@@ -103,14 +116,15 @@ onMounted(() => { loadWorks(); loadHeatmap() })
         <span class="filter-label">书家</span><span class="chip" :class="{ active: !calligrapher }" @click="calligrapher='';loadWorks()">全部</span><span v-for="v in calligraphers" :key="v" class="chip" :class="{ active: calligrapher === v }" @click="calligrapher=v;loadWorks()">{{ v }}</span>
         <span class="filter-label">书体</span><span class="chip" :class="{ active: !script }" @click="script='';loadWorks()">全部</span><span v-for="v in scripts" :key="v" class="chip" :class="{ active: script === v }" @click="script=v;loadWorks()">{{ v }}</span>
         <span class="filter-label">年份</span><span class="chip" :class="{ active: !year }" @click="year='';loadWorks()">全部</span><span v-for="v in years" :key="v" class="chip" :class="{ active: year === v }" @click="year=v;loadWorks()">{{ v }}</span>
-        <span class="filter-label">排序</span><span class="chip" :class="{ active: sort === 'updated' }" @click="sort='updated';loadWorks()">最近更新 ↓</span><span class="chip" :class="{ active: sort === 'calligrapher' }" @click="sort='calligrapher';loadWorks()">书家</span><span class="chip" :class="{ active: sort === 'name' }" @click="sort='name';loadWorks()">作品名</span>
+        <span class="filter-label">排序</span><span class="chip" :class="{ active: sort === 'last_written' }" @click="sort='last_written';loadWorks()">最新书写 ↓</span><span class="chip" :class="{ active: sort === 'calligrapher' }" @click="sort='calligrapher';loadWorks()">书家</span><span class="chip" :class="{ active: sort === 'name' }" @click="sort='name';loadWorks()">作品名</span>
       </div>
 
-      <div class="section-title"><h3>最近更新</h3><span class="more">共 {{ works.length }} 件作品</span></div>
+      <div class="section-title"><h3>最新书写</h3><span class="more">共 {{ works.length }} 件作品</span></div>
       <div class="works-list">
         <article v-for="work in works" :key="work.id" class="work-card" @click="openWork(work.id)">
+          <div v-if="work.cover_thumb_url || work.cover_url" class="work-cover"><img :src="work.cover_thumb_url || work.cover_url" :alt="`${work.name}封面`"></div>
           <h3>{{ work.name }}</h3><div class="work-meta"><span v-if="work.calligrapher" class="tag">{{ work.calligrapher }}</span><span v-if="work.script" class="tag">{{ work.script }}</span></div>
-          <div class="work-dates"><b>最近更新 · {{ work.updated_at.slice(0, 10) }}</b><br>{{ formatRange(work) }} <span class="work-count">{{ work.record_count }} 次记录</span></div>
+          <div class="work-dates"><b>最新书写 · {{ work.last_date || '—' }}</b><br>{{ formatRange(work) }} <span class="work-count">{{ work.record_count }} 次记录</span></div>
         </article>
       </div>
     </div>

@@ -9,6 +9,7 @@ const routes = [
   { path: '/works/:id(\\d+)', name: 'work-detail', component: () => import('./views/WorkDetailView.vue') },
   { path: '/works/:id(\\d+)/edit', name: 'work-edit', component: () => import('./views/WorkEditView.vue'), meta: { requiresAuth: true } },
   { path: '/works/:workId(\\d+)/record/new', name: 'work-record-new', component: () => import('./views/WorkRecordNewView.vue'), meta: { requiresAuth: true } },
+  { path: '/works/:workId(\\d+)/record/:recordId(\\d+)/edit', name: 'work-record-edit', component: () => import('./views/WorkRecordNewView.vue'), meta: { requiresAuth: true } },
   { path: '/item/new', name: 'item-new', component: () => import('./views/ItemFormView.vue'), meta: { requiresAuth: true } },
   { path: '/item/:id(\\d+)', name: 'item-detail', component: () => import('./views/ItemDetailView.vue') },
   { path: '/item/:id(\\d+)/edit', name: 'item-edit', component: () => import('./views/ItemFormView.vue'), meta: { requiresAuth: true } },
