@@ -98,5 +98,25 @@ export const api = {
   // 筛选 / 统计
   getFilters: (categoryId) => request(`/api/filters?category_id=${categoryId}`),
   getStats: () => request('/api/stats'),
-  getSpending: () => request('/api/spending')
+  getSpending: () => request('/api/spending'),
+
+  // 书法作品集
+  listWorks: (params = {}) => {
+    const qs = new URLSearchParams(params)
+    const s = qs.toString()
+    return request(`/api/works${s ? '?' + s : ''}`)
+  },
+  getWorkHeatmap: (year = '') => request(`/api/works/heatmap${year ? '?year=' + year : ''}`),
+  getWork: (id) => request(`/api/works/${id}`),
+  createWork: (data) => request('/api/works', jsonOptions('POST', data)),
+  addWorkRecord: (id, data) => request(`/api/works/${id}/records`, jsonOptions('POST', data)),
+  uploadWorkRecordImage: (recordId, file) => {
+    const fd = new FormData()
+    fd.append('files', file)
+    return request(`/api/work-records/${recordId}/images`, { method: 'POST', body: fd })
+  },
+  deleteWorkRecordImage: (imageId) => request(`/api/work-record-images/${imageId}`, { method: 'DELETE' }),
+  updateWork: (id, data) => request(`/api/works/${id}`, jsonOptions('PUT', data)),
+  deleteWork: (id) => request(`/api/works/${id}`, { method: 'DELETE' }),
+  deleteWorkRecord: (id) => request(`/api/work-records/${id}`, { method: 'DELETE' })
 }

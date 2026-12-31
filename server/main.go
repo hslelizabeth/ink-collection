@@ -79,6 +79,9 @@ func main() {
 		api.GET("/items/:id", s.getItem)
 		api.GET("/filters", s.getFilters)
 		api.GET("/stats", s.getStats)
+		api.GET("/works", s.workList)
+		api.GET("/works/heatmap", s.workHeatmap)
+		api.GET("/works/:id", s.workDetail)
 
 		admin := api.Group("")
 		admin.Use(s.requireAdmin)
@@ -98,6 +101,13 @@ func main() {
 			admin.DELETE("/images/:id", s.deleteImage)
 			admin.GET("/backup", s.backup)
 			admin.GET("/spending", s.spendingStats)
+			admin.POST("/works", s.createWork)
+			admin.POST("/works/:id/records", s.createWorkRecord)
+			admin.PUT("/works/:id", s.updateWork)
+			admin.DELETE("/works/:id", s.deleteWork)
+			admin.DELETE("/work-records/:record_id", s.deleteWorkRecord)
+			admin.POST("/work-records/:record_id/images", s.uploadWorkRecordImages)
+			admin.DELETE("/work-record-images/:image_id", s.deleteWorkRecordImage)
 		}
 	}
 

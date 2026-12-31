@@ -71,6 +71,34 @@ func (d *DB) Migrate() error {
 			key TEXT PRIMARY KEY,
 			value TEXT NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS works (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			calligrapher TEXT NOT NULL DEFAULT '',
+			script TEXT NOT NULL DEFAULT '',
+			name TEXT NOT NULL,
+			note TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			UNIQUE(calligrapher, script, name)
+		)`,
+		`CREATE TABLE IF NOT EXISTS work_records (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			work_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+			written_date TEXT NOT NULL,
+			version TEXT NOT NULL DEFAULT '',
+			note TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			UNIQUE(work_id, written_date, version)
+		)`,
+		`CREATE TABLE IF NOT EXISTS work_record_images (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			record_id INTEGER NOT NULL REFERENCES work_records(id) ON DELETE CASCADE,
+			filename TEXT NOT NULL,
+			thumb TEXT NOT NULL,
+			sort INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_work_records_work ON work_records(work_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_work_records_date ON work_records(written_date)`,
 		`CREATE INDEX IF NOT EXISTS idx_items_category ON items(category_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_items_status ON items(status)`,
 		`CREATE INDEX IF NOT EXISTS idx_images_item ON images(item_id)`,
@@ -82,6 +110,8 @@ func (d *DB) Migrate() error {
 			return err
 		}
 	}
+	// 兼容已存在的作品集数据库。
+	_, _ = d.Exec(`ALTER TABLE works ADD COLUMN note TEXT NOT NULL DEFAULT ''`)
 	return nil
 }
 

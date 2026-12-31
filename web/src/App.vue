@@ -18,6 +18,7 @@ onMounted(() => loadCategories())
     </div>
     <nav class="site-nav">
       <router-link to="/" exact-active-class="active">总览</router-link>
+      <router-link to="/works" active-class="active">作品集</router-link>
       <router-link
         v-for="c in store.categories" :key="c.id"
         :to="`/c/${c.key}`" active-class="active"
@@ -35,6 +36,10 @@ onMounted(() => loadCategories())
     <router-link to="/" exact-active-class="active">
       <CatIcon name="home" />
       <span>总览</span>
+    </router-link>
+    <router-link to="/works" active-class="active">
+      <CatIcon name="bookmark" />
+      <span>作品集</span>
     </router-link>
     <router-link
       v-for="c in store.categories" :key="c.id"
