@@ -38,14 +38,15 @@ function localDateKey(date) {
 
 const calligraphers = computed(() => [...new Set(works.value.map(w => w.calligrapher).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')))
 const scripts = computed(() => [...new Set(works.value.map(w => w.script).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')))
-const years = computed(() => [...new Set(works.value.flatMap(w => [w.first_date, w.last_date]).filter(Boolean).map(v => v.slice(0, 4)))].sort().reverse())
+const years = ref([])
+const displayYears = computed(() => years.value.length ? years.value : [String(new Date().getFullYear())])
 const heatmapGrid = computed(() => {
   const map = new Map(heatmap.value.map(d => [d.date, d.count]))
   const year = Number(heatYear.value)
   const start = new Date(year, 0, 1)
   const end = new Date(year, 11, 31)
   const first = new Date(start)
-  first.setDate(first.getDate() - first.getDay())
+  first.setDate(first.getDate() - (first.getDay() + 6) % 7)
   const columns = []
   for (let week = new Date(first); week <= end; week.setDate(week.getDate() + 7)) {
     const cells = []
@@ -76,16 +77,26 @@ async function loadWorks() {
   try {
     const data = await api.listWorks({ q: q.value, calligrapher: calligrapher.value, script: script.value, year: year.value, sort: sort.value })
     works.value = data.list || []
+    years.value = data.years || []
   } catch (e) { error.value = e.message || '作品加载失败' } finally { loading.value = false }
 }
 async function loadHeatmap() {
   heatLoading.value = true
   try { heatmap.value = (await api.getWorkHeatmap(heatYear.value)).days || [] } finally { heatLoading.value = false }
 }
+function selectHeatYear(selected) {
+  if (heatYear.value === selected) return
+  heatYear.value = selected
+  loadHeatmap()
+}
 function search() { loadWorks() }
 function openWork(id) { router.push(`/works/${id}`) }
 function formatRange(w) { return w.first_date === w.last_date ? w.first_date : `${w.first_date} 至 ${w.last_date}` }
-onMounted(() => { loadWorks(); loadHeatmap() })
+onMounted(async () => {
+  await loadWorks()
+  if (years.value.length && !years.value.includes(heatYear.value)) heatYear.value = years.value[0]
+  await loadHeatmap()
+})
 </script>
 
 <template>
@@ -97,13 +108,18 @@ onMounted(() => { loadWorks(); loadHeatmap() })
       </div>
 
       <div class="writing-panel">
-        <div class="writing-panel-head"><h3>书写记录</h3><select v-model="heatYear" @change="loadHeatmap"><option v-for="y in [2026, 2025, 2024, 2023]" :key="y" :value="String(y)">{{ y }} 年</option></select></div>
+        <div class="writing-panel-head">
+          <h3>书写记录</h3>
+          <div class="heat-year-tabs" role="tablist" aria-label="书写年份">
+            <button v-for="y in displayYears" :key="y" type="button" role="tab" class="heat-year-tab" :class="{ active: heatYear === y }" :aria-selected="heatYear === y" @click="selectHeatYear(y)">{{ y }}</button>
+          </div>
+        </div>
         <div v-if="activeHeatCell" class="heat-tooltip" :style="heatTooltipStyle">{{ activeHeatCell.date }} · {{ activeHeatCell.count }} 张作品</div>
         <div class="heatmap-wrap" :class="{ loading: heatLoading }" @scroll="hideHeatTooltip">
           <div class="heatmap-shell" :style="{ '--heat-weeks': heatmapGrid.length }">
             <div class="heat-months"><span v-for="month in heatMonths" :key="month.label" :style="{ gridColumn: month.column + 2 }">{{ month.label }}</span></div>
             <div class="heatmap">
-              <div class="heat-weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+              <div class="heat-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
               <div class="heat-weeks"><div v-for="(week, wi) in heatmapGrid" :key="wi" class="heat-week"><i v-for="cell in week" :key="cell.date" class="heat-cell" :class="`l${cell.level}`" @mouseenter="showHeatTooltip(cell, $event)" @mouseleave="hideHeatTooltip"></i></div></div>
             </div>
           </div>

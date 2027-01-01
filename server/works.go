@@ -98,7 +98,21 @@ func (s *Server) workList(c *gin.Context) {
 			"created_at": created, "updated_at": updated, "note": note, "record_count": count,
 			"first_date": first.String, "last_date": last.String, "cover_url": coverURL, "cover_thumb_url": coverThumbURL})
 	}
-	c.JSON(http.StatusOK, gin.H{"list": list})
+	rows.Close()
+	yearRows, err := s.db.Query(`SELECT DISTINCT strftime('%Y', written_date) FROM work_records ORDER BY 1 DESC`)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	defer yearRows.Close()
+	years := []string{}
+	for yearRows.Next() {
+		var year string
+		if err := yearRows.Scan(&year); err == nil {
+			years = append(years, year)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"list": list, "years": years})
 }
 
 func (s *Server) workHeatmap(c *gin.Context) {

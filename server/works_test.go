@@ -344,3 +344,30 @@ func TestWorkHeatmapCountsImages(t *testing.T) {
 		t.Fatalf("heatmap image counts = %+v", counts)
 	}
 }
+
+func TestWorkListReturnsAllRecordYears(t *testing.T) {
+	s := newWorkTestServer(t)
+	r := workTestRouter(s)
+	workID := insertTestWork(t, s, "年份作品", "2027-01-01 00:00:00")
+	insertTestRecord(t, s, workID, "2024-01-01", "早期")
+	insertTestRecord(t, s, workID, "2026-06-01", "中期")
+	insertTestRecord(t, s, workID, "2027-01-01", "近期")
+
+	w := performJSON(r, http.MethodGet, "/api/works?year=2027", nil, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list status = %d, body = %s", w.Code, w.Body.String())
+	}
+	var response struct {
+		List  []gin.H  `json:"list"`
+		Years []string `json:"years"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.List) != 1 {
+		t.Fatalf("filtered list = %+v, want one work", response.List)
+	}
+	if len(response.Years) != 3 || response.Years[0] != "2027" || response.Years[1] != "2026" || response.Years[2] != "2024" {
+		t.Fatalf("record years = %+v, want [2027 2026 2024]", response.Years)
+	}
+}
